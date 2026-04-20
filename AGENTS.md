@@ -1,120 +1,167 @@
-# AGENTS.md — local-rag
+# KnowledgeHub — Project Context
 
-> Global rules (TDD, security, quality gates, Python standards, AI behavior) are in
-> `~/.config/opencode/AGENTS.md` and apply here automatically.
+> This is the project-level AGENTS.md for OpenCode.
+> It supplements your global `~/.config/opencode/AGENTS.md` — it does NOT replace it.
+> Global standards (TDD, security rules, quality gates, Python conventions) live in the global file.
+> This file contains only what is specific to THIS project.
 
-## Build/Lint/Test Commands
+---
+
+## Project Overview
+
+- **Name:** KnowledgeHub (package: `localbookchat`)
+- **Purpose:** Privacy-focused, local-first RAG application for chatting with documents (PDF/EPUB/MD/TXT/RST/HTML) using a local LLM. All processing runs on the developer's machine — no cloud services. Serves as a personal project and portfolio demonstration.
+- **Phase:** Maintain
+- **Jira project key:** N/A — solo project; tasks tracked in conversation context
+- **Confluence space:** N/A
+- **Definition of success:** A reliable, privacy-first RAG app that demonstrates clean Python architecture, TDD discipline, security-by-design, and MCP integration — suitable as a portfolio piece.
+
+---
+
+## Technology Stack
+
+- **Language:** Python 3.10+ (CI matrix: 3.10, 3.11, 3.12)
+- **Backend framework:** FastAPI (async)
+- **Frontend:** Vue 3 + TypeScript, Vite 6.x, Tailwind CSS 3.x
+- **Vector database:** ChromaDB ≥0.5.0
+- **Embeddings:** `mxbai-embed-large` via Ollama (primary); sentence-transformers (CPU fallback)
+- **LLM:** Ollama — recommended `gemma3:12b`; alternatives `llama3.1:8b`, `mistral:7b-instruct`
+- **Document parsing:** pypdf (PDF), EbookLib (EPUB), BeautifulSoup4/lxml (HTML), optional Docling
+- **MCP integration:** `mcp>=1.0.0` SDK — connects to optional external knowledge servers
+- **Test framework:** pytest + pytest-asyncio + pytest-cov + httpx
+- **Linting / typing:** ruff, mypy (strict), bandit
+- **CI/CD:** GitHub Actions — `.github/workflows/ci.yml` (lint → type-check + test matrix → dep-audit), `security.yml`
+- **Package manager:** pip / pyproject.toml
+- **Hardware target:** Intel i7-12700K, 64GB RAM, RTX 3080 10GB VRAM
+
+---
+
+## Architecture
+
+- **Pattern:** Flat vertical slices — no layered architecture; add abstractions only after Rule of Three
+- **Entry points:**
+  - Backend: `src/api/main.py` (FastAPI app, uvicorn)
+  - Frontend: `frontend/src/` (Vue 3 SPA, served separately via Vite dev server)
+  - Both together: `start-servers.sh`
+- **Key directories:**
+  - `src/models/` — Book, Chunk, Query, Response, exceptions (Pydantic models)
+  - `src/parsers/` — PDF, EPUB, MD, TXT, HTML, RST parsers + DocumentParser interface + chunker
+  - `src/embeddings/` — Ollama and SentenceTransformer embedding providers
+  - `src/vectorstore/` — ChromaDB wrapper
+  - `src/llm/` — Ollama client and prompt builder
+  - `src/services/` — Ingestion, Query, Session service layer
+  - `src/api/` — FastAPI routes, schemas, middleware
+  - `src/mcp/` — MCP client integrations
+  - `tests/unit/` — Unit tests mirroring `src/` structure
+  - `tests/integration/` — Integration tests (require running Ollama + ChromaDB)
+  - `docs/phases/` — Phase-by-phase implementation plan (PHASE_0 through PHASE_8)
+- **Non-obvious constraints:**
+  - DocumentParser is the only interface in the codebase; 6 file-type implementations exist
+  - No cross-feature imports — modules are siblings, not parents
+  - Upload storage lives in `data/` (outside the web root) — never under `src/` or `frontend/`
+  - MCP connections are optional; core RAG must initialize and run without them
+
+---
+
+## Key Files
+
+| File | Why It Matters |
+|---|---|
+| `src/api/main.py` | FastAPI app entry point — middleware, CORS, security headers, router registration |
+| `src/services/ingestion.py` | Book upload pipeline — parse → chunk → embed → store |
+| `src/services/query.py` | RAG query pipeline — embed query → vector search → LLM prompt → response with citations |
+| `src/parsers/__init__.py` | DocumentParser interface — the one sanctioned abstraction |
+| `src/vectorstore/` | ChromaDB integration — session isolation and similarity search |
+| `pyproject.toml` | Dependencies with CVE-minimum version pins; ruff / mypy / bandit config |
+| `.github/workflows/ci.yml` | CI gates: lint → type-check + test matrix (3.10–3.12) → dep-audit |
+
+---
+
+## Persistent Decisions
+
+| Date | Decision | Rationale |
+|---|---|---|
+| 2024-11-27 | Flat structure over layered architecture | YAGNI — solo project; no need for layer boundaries |
+| 2024-11-27 | DocumentParser as the only interface | Rule of Three — 6 parsers exist; one interface is justified |
+| 2024-11-27 | ChromaDB for vector store | Local-first; no server infrastructure required |
+| 2024-11-27 | Ollama for LLM and embeddings | Privacy-first; all inference on local hardware |
+| 2024-11-27 | No DI container | Not needed; direct instantiation is readable and testable |
+| 2024-12-26 | MCP SDK integration added | Extend knowledge base without breaking local-first contract |
+| 2025-02-09 | Dependency minimum versions pinned to CVE fixes | Security-by-design; `pyproject.toml` documents specific CVEs inline |
+
+---
+
+## Open Loops
+
+- [ ] Docling integration (`enhanced` extra) is not tested in CI — requires system-level dependencies; keep out of default matrix
+- [ ] Frontend has no automated tests — Vue components are untested; acceptable for Maintain phase
+- [ ] `security.yml` contents not audited in this session — verify scan targets and failure thresholds
+
+---
+
+## Team
+
+| Name | Role | Notes |
+|---|---|---|
+| Michael K. Alber | Solo developer | All decisions, reviews, and merges |
+
+---
+
+## Available Tools
+
+- **grounded-code-mcp** — local knowledge base; use `collection="python"` for FastAPI/Pydantic patterns, `collection="edge_ai"` for RAG/embeddings, `collection="internal"` for XP/TDD/security standards
+- **Bash** — run tests, linters, formatters
+- **Read / Write / Edit** — file operations
+- **Grep / Glob** — code search
+
+---
+
+## Commands
 
 ### Setup
 ```bash
+python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-### Running Tests
+### Tests
 ```bash
-# Run all tests
-pytest
-
-# Run unit tests
-pytest tests/unit/ -v
-
-# Run a single test file
-pytest tests/unit/test_chunker.py
-
-# Run a specific test
-pytest -k "test_upload_book" --show-capture=all
-
-# Run with coverage
-pytest --cov=src --cov-report=term-missing
+pytest                                          # All tests
+pytest tests/unit/ -v                           # Unit only
+pytest tests/unit/test_chunker.py               # Single file
+pytest -k "test_upload_book" --show-capture=all # Single test
+pytest --cov=src --cov-report=term-missing      # With coverage
 ```
 
-### Linting and Type Checking
+### Lint and Type Check (activate venv first)
 ```bash
 ruff check src/ tests/
+ruff format --check src/ tests/
 mypy src/
 bandit -r src/ -c pyproject.toml
 ```
 
-## Code Style Guidelines
+### Run
+```bash
+./start-servers.sh                             # Both servers
+uvicorn src.api.main:app --reload --port 8000  # Backend only
+cd frontend && npm run dev                     # Frontend only
+```
 
-### Imports
-- Follow standard Python import ordering (stdlib, third-party, local)
-- Separate groups with blank lines
-- Prefer absolute imports over relative imports
+### Ollama
+```bash
+ollama serve
+ollama pull gemma3:12b        # LLM (recommended)
+ollama pull mxbai-embed-large # Embeddings
+```
 
-### Formatting
-- Follow PEP 8 style guidelines
-- 4-space indentation
-- 79-character line limit
-- No trailing whitespace
+---
 
-### Types
-- Type hints on all function parameters and return types
-- Use Pydantic models for request/response schemas
-- Use dataclasses for simple data containers
-- Use `pathlib.Path` over string paths
+## Project Boot Ritual
 
-### Naming
-- `snake_case` for variables/functions
-- `PascalCase` for classes
-- `UPPER_CASE` for constants
-- Use descriptive names; avoid unnecessary abbreviations
+At the start of every session:
 
-### Error Handling
-- Use specific exception types, never bare `except:`
-- Use `raise RuntimeError(...)` instead of bare `assert` for runtime checks (bandit S101)
-- Provide helpful error messages
-- Log errors appropriately
-
-### Documentation
-- Google-style docstrings for all public functions and classes
-- Include parameter descriptions with types
-- Include return value descriptions
-
-### Testing
-- Arrange-Act-Assert pattern for all tests
-- Use fixtures for test data setup
-- Test business logic and edge cases
-- Use `@pytest.mark.asyncio` for async tests
-
-### Async
-- Use async/await for I/O-bound operations
-- Follow existing async patterns in the codebase
-
-## Project-Specific Security
-
-In addition to global security rules:
-
-### File Uploads
-- Accepted extensions allowlist: `.pdf`, `.epub`, `.md`, `.txt`, `.rst`, `.html`
-- Validate MIME types via magic bytes: PDF (`%PDF`), EPUB (`PK`), or UTF-8 validation
-- Max upload size: 100MB
-- Sanitize filenames (remove path traversal, special chars)
-- Store uploads outside web root
-
-### HTTP Security
-- Set security headers on all responses: CSP, X-Frame-Options, X-Content-Type-Options
-- Lock CORS to specific origins and HTTP methods
-
-## Git Workflow
-
-- Commit after each GREEN phase
-- Commit message format: `feat|fix|test|refactor: brief description`
-- Don't commit failing tests (RED phase is local only)
-
-## Tools
-
-- **Bash**: Use for running tests, linters, and formatters
-- **Read/Write/Edit**: For file operations
-- **Grep/Glob**: For code search
-- **Task**: For complex, multi-step operations
-
-## Example Workflow
-
-1. Write a failing test for the new feature
-2. Run `pytest -k <test_name>` to confirm it fails (RED)
-3. Write minimal code to make the test pass (GREEN)
-4. Run full test suite: `pytest`
-5. Run linters: `ruff check src/ tests/ && mypy src/`
-6. Refactor if needed while keeping tests green (REFACTOR)
-7. Commit: `git commit -m "feat: <description>"`
+1. Read this file (`AGENTS.md`), `intent.md`, and `constraints.md`.
+2. Check `docs/phases/` for any phase currently in progress.
+3. Confirm context — state: current phase (Maintain), active task (if any), top 3 constraints, open loops.
+4. Do NOT begin work until context is confirmed.
